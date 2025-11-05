@@ -1,14 +1,14 @@
 """
-Command-Line Interface for SoundHire Cloud application.
+Command-line interface for SoundHire Cloud.
 
-This CLI provides commands for managing sound equipment rental packages and bookings.
-All operations connect to a Supabase PostgreSQL database.
+Provides commands for managing rental packages and bookings, all backed
+by our Supabase PostgreSQL database.
 
-Available commands:
-- list-packages: Show all available rental packages
-- package-details: View detailed information about a specific package
-- create-booking: Make a new rental reservation
-- list-bookings: Show all existing bookings
+Commands:
+- list-packages: Browse available packages
+- package-details: Get full details on a specific package
+- create-booking: Make a new reservation
+- list-bookings: See all current bookings
 
 Usage:
     python -m soundhire.cli <command> [options]
@@ -24,15 +24,13 @@ from . import availability
 
 
 def format_currency(amount: float) -> str:
-    """Format a number as currency (USD)."""
+    """Formats a number as USD currency."""
     return f"${amount:.2f}"
 
 
 def command_list_packages(args) -> None:
     """
-    List all available rental packages with their details.
-    
-    Shows: name, daily rate, stock, and a summary of included gear.
+    Shows all our rental packages with what's included.
     """
     print("\n" + "="*80)
     print("SOUNDHIRE CLOUD - AVAILABLE PACKAGES")
@@ -78,9 +76,7 @@ def command_list_packages(args) -> None:
 
 def command_package_details(args) -> None:
     """
-    Show detailed information about a specific package.
-    
-    Includes full description and complete gear list with details.
+    Shows everything about a specific package - full gear list and all.
     """
     package_id = args.id
     
@@ -139,13 +135,10 @@ def command_package_details(args) -> None:
 
 def command_create_booking(args) -> None:
     """
-    Create a new rental booking.
+    Creates a new rental booking.
     
-    This command:
-    1. Validates the package exists
-    2. Checks availability for the requested dates
-    3. Calculates the total price
-    4. Creates the booking if available
+    Checks availability first, calculates the price, then creates
+    the booking if everything looks good.
     """
     print("\n" + "="*80)
     print("CREATE NEW BOOKING")
@@ -154,7 +147,7 @@ def command_create_booking(args) -> None:
     try:
         client = get_supabase_client()
         
-        # Validate package exists
+        # Make sure the package exists
         pkg_response = client.table("packages").select("name").eq("id", args.package_id).execute()
         if not pkg_response.data:
             print(f"❌ Package ID {args.package_id} not found.")
@@ -162,7 +155,7 @@ def command_create_booking(args) -> None:
         
         package_name = pkg_response.data[0]["name"]
         
-        # Display booking details
+        # Show what they're trying to book
         print(f"Package: {package_name} (ID: {args.package_id})")
         print(f"Customer: {args.name}")
         print(f"Contact: {args.phone} | {args.email}")
@@ -171,7 +164,7 @@ def command_create_booking(args) -> None:
         print(f"DJ Service: {'Yes' if args.include_dj else 'No'}")
         print()
         
-        # Check availability
+        # Check if we have it available
         print("Checking availability...")
         available, message = availability.is_package_available(
             args.package_id,
@@ -184,10 +177,10 @@ def command_create_booking(args) -> None:
         print(f"✓ {message}\n")
         
         if not available:
-            print("❌ Booking cannot be created due to insufficient availability.")
+            print("❌ Can't make this booking - not enough availability.")
             sys.exit(1)
         
-        # Calculate price
+        # Work out the price
         print("Calculating price...")
         total_price, breakdown = availability.calculate_total_price(
             args.package_id,
@@ -201,7 +194,7 @@ def command_create_booking(args) -> None:
         print(availability.format_price_breakdown(breakdown))
         print()
         
-        # Create the booking
+        # Save it to the database
         print("Creating booking...")
         booking = models.create_booking(
             package_id=args.package_id,
@@ -232,9 +225,7 @@ def command_create_booking(args) -> None:
 
 def command_list_bookings(args) -> None:
     """
-    List all bookings in the system.
-    
-    Shows: booking ID, customer, package, dates, price, and status.
+    Shows all bookings we have in the system.
     """
     print("\n" + "="*80)
     print("ALL BOOKINGS")
@@ -249,12 +240,12 @@ def command_list_bookings(args) -> None:
             return
         
         for booking in bookings:
-            # Extract package name from nested object
+            # Pull out the package name
             package_name = "Unknown"
             if booking.get("packages"):
                 package_name = booking["packages"].get("name", "Unknown")
             
-            # Format booking info
+            # Display the booking info
             print(f"🎫 Booking #{booking['id']} - {booking['status'].upper()}")
             print(f"   Customer: {booking['customer_name']}")
             print(f"   Contact: {booking['phone']} | {booking['email']}")
@@ -278,69 +269,67 @@ def command_list_bookings(args) -> None:
 
 def main() -> NoReturn:
     """
-    Main entry point for the CLI application.
-    
-    Parses command-line arguments and dispatches to appropriate command handler.
+    Main entry point - handles command parsing and routing.
     """
-    # Load environment variables from .env file
+    # Load our environment variables
     load_environment()
     
-    # Create main parser
+    # Set up the command parser
     parser = argparse.ArgumentParser(
         description="SoundHire Cloud - Sound Equipment Rental Management",
-        epilog="For more information, see README.md"
+        epilog="Check README.md for more info"
     )
     
-    # Create subparsers for commands
+    # Create subcommands
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
     
     # list-packages command
     subparsers.add_parser(
         "list-packages",
-        help="List all available rental packages"
+        help="Show all rental packages"
     )
     
     # package-details command
     details_parser = subparsers.add_parser(
         "package-details",
-        help="Show detailed information about a specific package"
+        help="Get full details on a specific package"
     )
     details_parser.add_argument(
         "--id",
         type=int,
         required=True,
-        help="Package ID to view"
+        help="Which package to look up"
     )
     
     # create-booking command
     booking_parser = subparsers.add_parser(
         "create-booking",
-        help="Create a new rental booking"
+        help="Make a new booking"
     )
-    booking_parser.add_argument("--package-id", type=int, required=True, help="Package ID to rent")
+    booking_parser.add_argument("--package-id", type=int, required=True, help="Package to rent")
     booking_parser.add_argument("--name", type=str, required=True, help="Customer name")
-    booking_parser.add_argument("--phone", type=str, required=True, help="Customer phone")
-    booking_parser.add_argument("--email", type=str, required=True, help="Customer email")
+    booking_parser.add_argument("--phone", type=str, required=True, help="Phone number")
+    booking_parser.add_argument("--email", type=str, required=True, help="Email address")
     booking_parser.add_argument("--start", type=str, required=True, help="Start date (YYYY-MM-DD)")
     booking_parser.add_argument("--end", type=str, required=True, help="End date (YYYY-MM-DD)")
-    booking_parser.add_argument("--qty", type=int, required=True, help="Quantity to rent")
+    booking_parser.add_argument("--qty", type=int, required=True, help="How many packages")
     booking_parser.add_argument(
         "--include-dj",
         type=lambda x: x.lower() in ['true', '1', 'yes', 'y'],
         required=True,
-        help="Include DJ service (true/false)"
+        help="Add DJ service? (true/false)"
     )
     
     # list-bookings command
     subparsers.add_parser(
         "list-bookings",
-        help="List all bookings"
+        help="Show all bookings"
     )
     
-    # Parse arguments
+    # Parse and route
     args = parser.parse_args()
     
-    # Dispatch to command handler
+    # Send to the right command handler
     if args.command == "list-packages":
         command_list_packages(args)
     elif args.command == "package-details":
@@ -356,6 +345,6 @@ def main() -> NoReturn:
     sys.exit(0)
 
 
-# Entry point when running as module: python -m soundhire.cli
+# Entry point when running: python -m soundhire.cli
 if __name__ == "__main__":
     main()

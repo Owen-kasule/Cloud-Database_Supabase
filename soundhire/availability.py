@@ -1,10 +1,10 @@
 """
-Business logic for availability checking and price calculation.
+Availability and pricing logic for SoundHire rentals.
 
-This module contains the core business rules for the SoundHire rental system:
-- Checking if a package is available for a given date range
-- Calculating total rental price including optional DJ service
-- Computing rental duration (number of days)
+Handles the important stuff:
+- Figuring out if a package is available for certain dates
+- Calculating total prices (equipment + optional DJ service)
+- Working out how many rental days we're dealing with
 """
 
 from datetime import datetime, date
@@ -16,30 +16,29 @@ from .db import get_supabase_client
 
 def calculate_rental_days(start_date: str, end_date: str) -> int:
     """
-    Calculate the number of rental days (inclusive).
+    Counts rental days - includes both start and end dates.
     
-    Rental period includes both the start and end dates.
-    For example: Nov 10 to Nov 12 = 3 days (10th, 11th, 12th)
+    So Nov 10 to Nov 12 = 3 days (the 10th, 11th, and 12th)
     
     Args:
-        start_date: Start date in YYYY-MM-DD format
-        end_date: End date in YYYY-MM-DD format
+        start_date: Start date (YYYY-MM-DD)
+        end_date: End date (YYYY-MM-DD)
         
     Returns:
-        Number of days in the rental period (minimum 1)
+        Number of days (at least 1)
         
     Example:
-        calculate_rental_days("2025-11-10", "2025-11-12") returns 3
-        calculate_rental_days("2025-11-10", "2025-11-10") returns 1
+        calculate_rental_days("2025-11-10", "2025-11-12") → 3 days
+        calculate_rental_days("2025-11-10", "2025-11-10") → 1 day
     """
-    # Parse the date strings
+    # Convert strings to actual dates
     start = datetime.strptime(start_date, "%Y-%m-%d").date()
     end = datetime.strptime(end_date, "%Y-%m-%d").date()
     
-    # Calculate difference and add 1 (inclusive of both dates)
+    # Add 1 because we include both endpoints
     days = (end - start).days + 1
     
-    # Ensure at least 1 day
+    # Always at least 1 day
     return max(1, days)
 
 
@@ -51,40 +50,38 @@ def is_package_available(
     client: Optional[Client] = None
 ) -> tuple[bool, str]:
     """
-    Check if a package is available for the requested date range and quantity.
+    Checks if we have enough packages available for the requested dates.
     
-    Availability logic:
-    1. Get the package's total stock
-    2. Find all overlapping bookings for this date range
-    3. Sum the quantities of overlapping bookings
-    4. Check if: requested_qty + overlapping_qty <= stock
+    Here's what we do:
+    1. Look up how many of this package we have in stock
+    2. Find all bookings that overlap with the requested dates
+    3. Add up how many are already booked during that time
+    4. See if we have enough left over
     
-    Two bookings overlap if:
-        requested_start <= existing_end AND requested_end >= existing_start
+    Bookings overlap when:
+        requested_start <= their_end AND requested_end >= their_start
     
     Args:
-        package_id: ID of the package to check
-        start_date: Rental start date (YYYY-MM-DD)
-        end_date: Rental end date (YYYY-MM-DD)
-        qty: Number of packages requested
+        package_id: Which package to check
+        start_date: When they want to start (YYYY-MM-DD)
+        end_date: When they're done (YYYY-MM-DD)
+        qty: How many they need
         client: Supabase client (optional)
         
     Returns:
-        Tuple of (is_available: bool, message: str)
-        - If available: (True, "Package is available")
-        - If not: (False, "Reason why not available")
+        (available?, message explaining why or why not)
         
     Example:
         available, msg = is_package_available(1, "2025-11-10", "2025-11-12", 1)
         if available:
-            # Proceed with booking
+            # Good to go - make the booking
         else:
-            print(f"Cannot book: {msg}")
+            print(f"Sorry: {msg}")
     """
     if client is None:
         client = get_supabase_client()
     
-    # Get the package to check stock
+    # Look up the package
     pkg_response = client.table("packages").select("name, stock").eq("id", package_id).execute()
     
     if not pkg_response.data:
@@ -94,28 +91,28 @@ def is_package_available(
     stock = package["stock"]
     package_name = package["name"]
     
-    # Check if requested quantity exceeds total stock
+    # Quick check - do we even have that many total?
     if qty > stock:
         return False, f"Requested quantity ({qty}) exceeds total stock ({stock}) for {package_name}"
     
-    # Get all overlapping bookings
+    # Find bookings that clash with these dates
     overlapping_bookings = get_bookings_for_package(package_id, start_date, end_date, client)
     
-    # Calculate total quantity already booked for this time period
+    # See how many are already spoken for
     booked_qty = sum(booking["qty"] for booking in overlapping_bookings)
     
-    # Check if enough stock remains
+    # What's left?
     remaining = stock - booked_qty
     
     if qty > remaining:
         return False, (
-            f"Insufficient availability for {package_name}. "
-            f"Requested: {qty}, Available: {remaining}, "
-            f"Already booked: {booked_qty}/{stock}"
+            f"Not enough {package_name} available. "
+            f"You need: {qty}, We have: {remaining} "
+            f"(already booked: {booked_qty}/{stock})"
         )
     
-    # Package is available!
-    return True, f"{package_name} is available ({remaining} of {stock} in stock for this period)"
+    # We're good!
+    return True, f"{package_name} is available ({remaining} of {stock} free for these dates)"
 
 
 def calculate_total_price(
@@ -127,41 +124,36 @@ def calculate_total_price(
     client: Optional[Client] = None
 ) -> tuple[float, dict]:
     """
-    Calculate the total price for a rental booking.
+    Figures out how much a rental will cost.
     
-    Price calculation formula:
-    - Base price = daily_rate * number_of_days * quantity
-    - If DJ included: add (dj_daily_rate * number_of_days * quantity)
-    - Total = base_price + dj_price
+    Price breakdown:
+    - Equipment: daily_rate × days × quantity
+    - DJ service (optional): dj_rate × days × quantity
+    - Total: equipment + DJ (if added)
     
     Args:
-        package_id: ID of package being rented
-        start_date: Rental start date (YYYY-MM-DD)
-        end_date: Rental end date (YYYY-MM-DD)
-        qty: Number of packages being rented
-        include_dj: Whether to include DJ service
+        package_id: Which package they're renting
+        start_date: Start date (YYYY-MM-DD)
+        end_date: End date (YYYY-MM-DD)
+        qty: How many packages
+        include_dj: Add DJ service?
         client: Supabase client (optional)
         
     Returns:
-        Tuple of (total_price: float, breakdown: dict)
-        The breakdown dict contains:
-            - days: number of rental days
-            - daily_rate: package daily rate
-            - qty: quantity
-            - base_price: equipment rental subtotal
-            - dj_rate: DJ daily rate (if applicable)
-            - dj_price: DJ service subtotal (if applicable)
-            - total: final total price
+        (total_price, detailed_breakdown_dict)
+        
+        Breakdown includes:
+            days, daily_rate, qty, base_price,
+            dj_rate, dj_price, total
             
     Example:
         total, breakdown = calculate_total_price(1, "2025-11-10", "2025-11-12", 1, True)
         print(f"Total: ${total:.2f}")
-        print(f"Breakdown: {breakdown}")
     """
     if client is None:
         client = get_supabase_client()
     
-    # Get package daily rate
+    # Get the package rate
     pkg_response = client.table("packages").select("daily_rate").eq("id", package_id).execute()
     
     if not pkg_response.data:
@@ -169,13 +161,13 @@ def calculate_total_price(
     
     daily_rate = float(pkg_response.data[0]["daily_rate"])
     
-    # Calculate number of days
+    # How many days?
     days = calculate_rental_days(start_date, end_date)
     
-    # Calculate base equipment rental price
+    # Base equipment cost
     base_price = daily_rate * days * qty
     
-    # Initialize breakdown
+    # Start building the breakdown
     breakdown = {
         "days": days,
         "daily_rate": daily_rate,
@@ -186,7 +178,7 @@ def calculate_total_price(
         "total": base_price
     }
     
-    # Add DJ service if requested
+    # Tack on DJ cost if they want it
     if include_dj:
         dj_rate = get_dj_rate(client)
         dj_price = dj_rate * days * qty
@@ -200,13 +192,13 @@ def calculate_total_price(
 
 def format_price_breakdown(breakdown: dict) -> str:
     """
-    Format a price breakdown dictionary into a human-readable string.
+    Makes a price breakdown easy to read.
     
     Args:
-        breakdown: Dictionary from calculate_total_price()
+        breakdown: Dict from calculate_total_price()
         
     Returns:
-        Formatted multi-line string showing price calculation
+        Nicely formatted multi-line string
         
     Example output:
         Equipment: $75.00/day × 3 days × 1 qty = $225.00
@@ -221,14 +213,14 @@ def format_price_breakdown(breakdown: dict) -> str:
         f"{breakdown['qty']} qty = ${breakdown['base_price']:.2f}"
     )
     
-    # DJ line if applicable
+    # DJ line if they added it
     if breakdown['dj_price'] > 0:
         lines.append(
             f"DJ Service: ${breakdown['dj_rate']:.2f}/day × {breakdown['days']} days × "
             f"{breakdown['qty']} qty = ${breakdown['dj_price']:.2f}"
         )
     
-    # Total
+    # Bottom line
     lines.append(f"Total: ${breakdown['total']:.2f}")
     
     return "\n".join(lines)

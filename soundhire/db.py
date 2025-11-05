@@ -1,8 +1,9 @@
 """
-Database connection module for SoundHire Cloud.
+Database connection handling for SoundHire Cloud.
 
-This module provides functions to create and manage the Supabase client
-connection that is used throughout the application for all database operations.
+Manages the Supabase client connection used across the entire application.
+Keeps things simple with a singleton pattern so we're not creating
+multiple connections unnecessarily.
 """
 
 from typing import Optional
@@ -10,61 +11,57 @@ from supabase import create_client, Client
 from .config import get_supabase_url, get_supabase_key
 
 
-# Global client instance (singleton pattern)
+# Single client instance shared across the app
 _supabase_client: Optional[Client] = None
 
 
 def get_supabase_client() -> Client:
     """
-    Get or create a Supabase client instance.
+    Gets or creates the Supabase client.
     
-    This function implements a singleton pattern - it creates the client
-    on first call and reuses it for subsequent calls. This is efficient
-    and maintains connection pooling.
+    Uses singleton pattern - creates once on first call, then reuses it.
+    This keeps things efficient and maintains proper connection pooling.
     
     Returns:
-        Configured Supabase client instance ready for database operations
+        Ready-to-use Supabase client
         
     Raises:
-        ValueError: If configuration is invalid
-        Exception: If connection to Supabase fails
+        ValueError: When config is messed up
+        Exception: When we can't connect to Supabase
     """
     global _supabase_client
     
-    # Return existing client if already initialized
+    # If we already have a client, just return it
     if _supabase_client is not None:
         return _supabase_client
     
     try:
-        # Get configuration from environment
+        # Pull credentials from environment
         url = get_supabase_url()
         key = get_supabase_key()
         
-        # Create the Supabase client
+        # Set up the Supabase client
         _supabase_client = create_client(url, key)
         
         return _supabase_client
         
     except ValueError as e:
-        # Configuration error - provide helpful message
+        # Something's wrong with the config
         raise ValueError(
-            f"Failed to configure Supabase client: {str(e)}\n"
-            "Please check your .env file configuration."
+            f"Couldn't configure Supabase client: {str(e)}\n"
+            "Check your .env file."
         ) from e
     except Exception as e:
-        # Connection or other error
+        # Can't connect for some reason
         raise Exception(
             f"Failed to connect to Supabase: {str(e)}\n"
-            "Please verify your Supabase URL and API key are correct."
+            "Verify your Supabase URL and API key."
         ) from e
 
 
 def reset_client() -> None:
     """
-    Reset the global Supabase client.
-    
-    Useful for testing or when you need to reinitialize the connection
-    with different credentials.
+    Resets the global client - mainly useful for testing.
     """
     global _supabase_client
     _supabase_client = None

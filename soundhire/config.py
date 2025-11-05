@@ -1,13 +1,10 @@
 """
-Configuration module for SoundHire Cloud application.
+Configuration management for SoundHire Cloud.
 
-This module handles loading environment variables from the .env file
-and providing configuration settings to the rest of the application.
-
-Before running the application:
-1. Copy .env.example to .env
-2. Fill in your Supabase URL and API key from your Supabase project dashboard
-3. Never commit the .env file to version control (it's in .gitignore)
+Handles environment variables and Supabase credentials. The .env file
+contains sensitive data like API keys, so it's excluded from git.
+Make sure you've created your .env file with valid Supabase credentials
+before running the app.
 """
 
 import os
@@ -17,40 +14,38 @@ from dotenv import load_dotenv
 
 def load_environment() -> None:
     """
-    Load environment variables from .env file.
-    
-    This should be called once at application startup to ensure
-    all configuration values are available.
+    Loads environment variables from .env file.
+    Called at startup to make configuration available throughout the app.
     """
     load_dotenv()
 
 
 def get_settings() -> Dict[str, Optional[str]]:
     """
-    Retrieve application settings from environment variables.
+    Grabs application settings from environment variables.
     
     Returns:
-        Dictionary containing SUPABASE_URL and SUPABASE_KEY
+        Dictionary with SUPABASE_URL and SUPABASE_KEY
         
     Raises:
-        ValueError: If required environment variables are missing
+        ValueError: When required variables aren't set
     """
     supabase_url = os.getenv("SUPABASE_URL")
     supabase_key = os.getenv("SUPABASE_ANON_KEY")
     
-    # Validate that required settings are present
+    # Make sure we have the credentials we need
     if not supabase_url or not supabase_key:
         raise ValueError(
             "Missing required environment variables. "
-            "Please ensure SUPABASE_URL and SUPABASE_ANON_KEY are set in your .env file. "
-            "See .env.example for the template."
+            "Make sure SUPABASE_URL and SUPABASE_ANON_KEY are in your .env file. "
+            "Check .env.example if you need a template."
         )
     
-    # Additional validation for URL format
+    # Quick sanity check on the URL format
     if not supabase_url.startswith("https://"):
         raise ValueError(
-            "SUPABASE_URL must be a valid HTTPS URL. "
-            "Check your Supabase project settings for the correct URL."
+            "SUPABASE_URL needs to be a valid HTTPS URL. "
+            "Double-check your Supabase project settings."
         )
     
     return {
@@ -60,10 +55,10 @@ def get_settings() -> Dict[str, Optional[str]]:
 
 
 def get_supabase_url() -> str:
-    """Get the Supabase project URL."""
+    """Gets the Supabase project URL from environment."""
     return get_settings()["SUPABASE_URL"]
 
 
 def get_supabase_key() -> str:
-    """Get the Supabase API key (anon or service role)."""
+    """Gets the Supabase API key (anon or service role)."""
     return get_settings()["SUPABASE_KEY"]
