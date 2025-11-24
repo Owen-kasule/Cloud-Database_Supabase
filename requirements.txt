@@ -1,3 +1,7 @@
 # Core dependencies for SoundHire Cloud application
 supabase>=2.0.0
 python-dotenv==1.0.0
+
+# Module 2: Data Analysis dependencies
+pandas
+matplotlib
